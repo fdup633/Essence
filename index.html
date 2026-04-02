@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prix Essence</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f0f4f8;
+      color: #1a2233;
+      min-height: 100vh;
+      padding: 1.5rem 1rem 2rem;
+    }
+
+    h1 {
+      font-size: 1.3rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 0.25rem;
+    }
+
+    #meta {
+      font-size: 0.78rem;
+      color: #6b7280;
+      margin-bottom: 1.25rem;
+    }
+
+    .cards {
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 14px;
+      padding: 1rem 1.1rem;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 0.6rem;
+    }
+
+    .card-name {
+      font-weight: 600;
+      font-size: 0.95rem;
+      line-height: 1.3;
+    }
+
+    .card-address {
+      font-size: 0.75rem;
+      color: #6b7280;
+      margin-top: 0.15rem;
+    }
+
+    .badge {
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 0.2rem 0.55rem;
+      border-radius: 99px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      margin-left: 0.5rem;
+    }
+
+    .badge-ok { background: #dcfce7; color: #166534; }
+    .badge-mid { background: #fef9c3; color: #854d0e; }
+    .badge-high { background: #fee2e2; color: #991b1b; }
+
+    .prices {
+      display: flex;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+
+    .price-pill {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 0.4rem 0.7rem;
+      min-width: 70px;
+    }
+
+    .price-type {
+      font-size: 0.68rem;
+      color: #6b7280;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 0.1rem;
+    }
+
+    .price-value {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .price-unit {
+      font-size: 0.65rem;
+      color: #9ca3af;
+    }
+
+    #refresh-btn {
+      display: block;
+      width: 100%;
+      margin-top: 1.5rem;
+      padding: 0.8rem;
+      background: #095797;
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    #refresh-btn:active { background: #074a80; }
+    #refresh-btn:disabled { background: #94a3b8; cursor: default; }
+
+    #error {
+      display: none;
+      margin-top: 1rem;
+      padding: 0.8rem 1rem;
+      background: #fee2e2;
+      color: #991b1b;
+      border-radius: 10px;
+      font-size: 0.85rem;
+    }
+
+    .spinner {
+      display: inline-block;
+      width: 14px; height: 14px;
+      border: 2px solid rgba(255,255,255,0.4);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+  <h1>Prix essence</h1>
+  <div id="meta">Chargement...</div>
+
+  <div class="cards" id="cards"></div>
+
+  <button id="refresh-btn" onclick="charger()">Actualiser</button>
+  <div id="error"></div>
+
+  <script>
+    const STATIONS = [
+      { nom: "Esso / Couche-Tard", lieu: "Île-des-Sœurs",   cp: "H3B1T8", adresse: "22 Place du Commerce" },
+      { nom: "Ultramar",           lieu: "St-Lambert",      cp: "J4R1P5", adresse: "1050 av. Victoria" },
+      { nom: "Esso / Couche-Tard", lieu: "St-Lambert",      cp: "J4S1R4", adresse: "295 boul. Simard" },
+      { nom: "Canadian Tire",      lieu: "Verdun",           cp: "H4G1T3", adresse: "3140 rue Wellington" },
+      { nom: "Mobil",              lieu: "Verdun",           cp: "H4G1T1", adresse: "3100 rue Wellington" },
+      { nom: "Ultramar",           lieu: "Brossard",         cp: "J4Z2L5", adresse: "3375 boul. Lapinière" },
+      { nom: "Shell",              lieu: "Brossard",         cp: "J4Y0G4", adresse: "8700 boul. Leduc" },
+    ];
+
+    const CP_FALLBACKS = {};
+
+    function normaliser(cp) {
+      return cp.replace(/\s+/g, '').toUpperCase();
+    }
+
+    function trouverStation(features, station) {
+      const cps = CP_FALLBACKS[station.cp] || [station.cp];
+      const numRue = station.adresse.match(/^\d+/)?.[0];
+
+      let best = null, bestScore = 0;
+
+      for (const f of features) {
+        const p = f.properties;
+        const stationCp = normaliser(p.PostalCode || '');
+        const stationAdr = (p.Address || '').toLowerCase();
+        let score = 0;
+
+        if (cps.includes(stationCp)) score += 10;
+        if (numRue && stationAdr.startsWith(numRue + ' ')) score += 5;
+
+        if (score > bestScore) { bestScore = score; best = f; }
+      }
+
+      return bestScore >= 5 ? best : null;
+    }
+
+    function parsePrice(str) {
+      return parseFloat((str || '').replace(/[^\d.]/g, '')) || null;
+    }
+
+    function priceBadge(prices) {
+      const reg = prices.find(p => p.GasType?.includes('gulier'));
+      if (!reg) return '';
+      const v = parsePrice(reg.Price);
+      if (!v) return '';
+      const cls = v < 190 ? 'badge-ok' : v < 200 ? 'badge-mid' : 'badge-high';
+      return `<span class="badge ${cls}">${v < 190 ? 'Bas' : v < 200 ? 'Moyen' : 'Élevé'}</span>`;
+    }
+
+    function renderCards(features) {
+      const cards = document.getElementById('cards');
+      cards.innerHTML = '';
+
+      for (const s of STATIONS) {
+        const f = trouverStation(features, s);
+        const prices = f?.properties?.Prices || [];
+
+        const reg    = prices.find(p => p.GasType?.includes('gulier'));
+        const sup    = prices.find(p => p.GasType?.includes('uper'));
+        const diesel = prices.find(p => p.GasType?.includes('iesel'));
+
+        const pillHTML = (label, priceObj) => priceObj && priceObj.IsAvailable
+          ? `<div class="price-pill">
+               <span class="price-type">${label}</span>
+               <span class="price-value">${parsePrice(priceObj.Price) ?? '—'}</span>
+               <span class="price-unit">¢/L</span>
+             </div>`
+          : '';
+
+        cards.innerHTML += `
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-name">${s.nom} <span style="color:#6b7280;font-weight:400">· ${s.lieu}</span></div>
+                <div class="card-address">${f ? f.properties.Address : s.adresse}</div>
+              </div>
+              ${priceBadge(prices)}
+            </div>
+            <div class="prices">
+              ${pillHTML('Régulier', reg)}
+              ${pillHTML('Super', sup)}
+              ${pillHTML('Diesel', diesel)}
+              ${!reg ? '<span style="font-size:0.82rem;color:#9ca3af">Prix non disponible</span>' : ''}
+            </div>
+          </div>`;
+      }
+    }
+
+    async function charger() {
+      const btn = document.getElementById('refresh-btn');
+      const meta = document.getElementById('meta');
+      const errEl = document.getElementById('error');
+
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span>Chargement...';
+      errEl.style.display = 'none';
+
+      try {
+        const resp = await fetch('https://regieessencequebec.ca/stations.geojson.gz');
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        const features = data.features || [];
+        const genAt = data.metadata?.generated_at;
+
+        renderCards(features);
+
+        const d = genAt ? new Date(genAt) : new Date();
+        meta.textContent = `Mis à jour : ${d.toLocaleString('fr-CA', {dateStyle:'medium', timeStyle:'short'})} · ${features.length} stations`;
+      } catch (e) {
+        errEl.textContent = `Erreur : ${e.message}`;
+        errEl.style.display = 'block';
+        meta.textContent = 'Échec du chargement.';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Actualiser';
+      }
+    }
+
+    charger();
+  </script>
+</body>
+</html>
